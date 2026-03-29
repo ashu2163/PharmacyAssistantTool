@@ -1,0 +1,119 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model Store {
+  id        String   @id @default(cuid())
+  name      String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  inventoryItems     InventoryItem[]
+  chatMessages       ChatMessage[]
+  orders             Order[]
+  storeNotifications StoreNotification[]
+}
+
+/** National-style catalog; seeded from curated list, replaceable with CDSCO/import. */
+model MedicineMaster {
+  id                   String   @id @default(cuid())
+  name                 String
+  normalizedName       String   @unique
+  prescriptionRequired Boolean  @default(false)
+  createdAt            DateTime @default(now())
+
+  inventoryItems InventoryItem[]
+
+  @@index([normalizedName])
+}
+
+model InventoryItem {
+  id                     String    @id @default(cuid())
+  storeId                String
+  medicineMasterId       String?
+  name                   String
+  normalizedName         String
+  quantity               Int       @default(0)
+  priceCents             Int
+  expiryDate             DateTime
+  prescriptionRequired   Boolean   @default(false)
+  lowStockThreshold      Int       @default(10)
+  createdAt              DateTime  @default(now())
+  updatedAt              DateTime  @updatedAt
+
+  store          Store           @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  medicineMaster MedicineMaster? @relation(fields: [medicineMasterId], references: [id], onDelete: SetNull)
+
+  @@unique([storeId, normalizedName])
+  @@index([storeId])
+  @@index([storeId, normalizedName])
+}
+
+model ChatMessage {
+  id          String   @id @default(cuid())
+  storeId     String
+  customerRef String?
+  direction   String
+  body        String
+  intent      String?
+  createdAt   DateTime @default(now())
+
+  store Store @relation(fields: [storeId], references: [id], onDelete: Cascade)
+
+  @@index([storeId, createdAt])
+  @@index([storeId, customerRef, createdAt])
+}
+
+model Order {
+  id                      String   @id @default(cuid())
+  storeId                 String
+  customerRef             String
+  status                  String
+  note                    String?
+  fulfillmentPreference   String?
+  /** If set, this order was opened after customer added items post-COMPLETED on linked order. */
+  followsCompletedOrderId String?
+  createdAt               DateTime @default(now())
+  updatedAt               DateTime @updatedAt
+
+  store            Store                 @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  lines            OrderLine[]
+  notifications    StoreNotification[]
+  followsCompleted Order?                @relation("OrderFollowOn", fields: [followsCompletedOrderId], references: [id], onDelete: SetNull)
+  followedBy       Order[]               @relation("OrderFollowOn")
+
+  @@index([storeId, status])
+  @@index([storeId, customerRef, status])
+}
+
+model OrderLine {
+  id        String @id @default(cuid())
+  orderId   String
+  medicine  String
+  quantity  Int    @default(1)
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+}
+
+/** Staff-facing alerts (new order, cart changed, add-on after completion). */
+model StoreNotification {
+  id        String    @id @default(cuid())
+  storeId   String
+  orderId   String?
+  kind      String
+  title     String
+  body      String
+  readAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  store Store  @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  order Order? @relation(fields: [orderId], references: [id], onDelete: SetNull)
+
+  @@index([storeId, readAt])
+  @@index([storeId, createdAt])
+}
